@@ -30,7 +30,7 @@ def process_image_to_a4(image_file, quality_mode, rotation_angle):
     if rotation_angle != 0:
         img = img.rotate(-rotation_angle, expand=True) # Minus agar searah jarum jam
 
-    # Auto Rotate jika masih landscape setelah rotasi manual (Opsional, agar selalu portrait)
+    # Auto Rotate jika masih landscape setelah rotasi manual
     if img.width > img.height:
         img = img.rotate(-90, expand=True)
 
@@ -39,9 +39,8 @@ def process_image_to_a4(image_file, quality_mode, rotation_angle):
         img = img.convert("RGB")
 
     # 2. Atur Skala Berdasarkan Kualitas (Fitur 3)
-    # Kita mainkan ukuran resize-nya.
     if quality_mode == "Low":
-        scale_factor = 0.6 # Perkecil resolusi
+        scale_factor = 0.6
     elif quality_mode == "Medium":
         scale_factor = 0.8
     else: # High
@@ -50,7 +49,7 @@ def process_image_to_a4(image_file, quality_mode, rotation_angle):
     target_w_scaled = int(A4_WIDTH * scale_factor)
     target_h_scaled = int(A4_HEIGHT * scale_factor)
 
-    # Resize gambar agar muat di kanvas (Keep Aspect Ratio)
+    # Resize gambar
     img_ratio = img.width / img.height
     canvas_ratio = A4_WIDTH / A4_HEIGHT
 
@@ -71,7 +70,6 @@ def process_image_to_a4(image_file, quality_mode, rotation_angle):
     
     # Simpan
     img_byte_arr = io.BytesIO()
-    # JPEG lebih hemat size daripada PDF raw image
     a4_canvas.save(img_byte_arr, format='PDF', resolution=100.0) 
     img_byte_arr.seek(0)
     
@@ -90,13 +88,13 @@ def split_pdf_pages(pdf_file):
         writer.write(page_bytes)
         page_bytes.seek(0)
         
-        # Bungkus dalam dictionary standar aplikasi kita
+        # Bungkus dalam dictionary standar
         file_data = {
-            "id": str(uuid.uuid4()), # ID Unik untuk Sortable
+            "id": str(uuid.uuid4()), 
             "name": f"{pdf_file.name} (Hal {i+1})",
             "type": "application/pdf",
             "data": page_bytes,
-            "rotation": 0 # Default rotasi 0
+            "rotation": 0 
         }
         extracted_files.append(file_data)
         
@@ -107,7 +105,7 @@ def create_image_data(image_file):
     return {
         "id": str(uuid.uuid4()),
         "name": image_file.name,
-        "type": image_file.type, # image/png dll
+        "type": image_file.type,
         "data": image_file,
         "rotation": 0
     }
@@ -139,17 +137,15 @@ def add_files_to_queue():
 with st.sidebar:
     st.header("⚙️ Pengaturan Output")
     
-    # Fitur 1: Input Nama File
     output_filename = st.text_input("Nama File Hasil:", value="Dokumen_Gabungan")
     if not output_filename.endswith(".pdf"):
         output_filename += ".pdf"
         
-    # Fitur 3: Kualitas Kompresi
     quality_mode = st.select_slider(
         "Kualitas Gambar:",
         options=["Low", "Medium", "High"],
         value="Medium",
-        help="Low = Ukuran file kecil (resolusi turun). High = Kualitas asli."
+        help="Low = Ukuran file kecil. High = Kualitas asli."
     )
     
     st.divider()
@@ -175,45 +171,41 @@ with col_up1:
 
 st.divider()
 
-# --- AREA MANAJEMEN QUEUE (FITUR 5 - DRAG & DROP) ---
+# --- AREA MANAJEMEN QUEUE (PERBAIKAN FITUR DRAG & DROP) ---
 if len(st.session_state['file_queue']) > 0:
     st.subheader("Step 2: Atur Urutan & Edit")
     
-    # Persiapan data untuk Streamlit Sortables
-    # Format item: "Nama File" (tapi kita butuh ID unik agar tidak error jika nama sama)
-    # Kita akan membuat list dict sederhana untuk sortable
     queue = st.session_state['file_queue']
     
-    # Tampilan Sortable hanya menampilkan Nama. 
-    # Kita gunakan ID di background untuk mapping.
-    sortable_items = [
-        {"text": f"{item['name']}", "id": item['id']} 
-        for item in queue
-    ]
+    # PERBAIKAN: Buat List of Strings, bukan List of Dicts
+    # Kita buat dictionary sementara untuk mapping nama string kembali ke object aslinya
+    item_map = {}
+    sortable_labels = []
+    
+    for item in queue:
+        # Kita tambahkan ID pendek di label agar jika ada nama file sama, tidak error
+        # Contoh: "Foto.jpg [ID: a1b2]"
+        unique_label = f"{item['name']} [ID:{item['id'][:4]}]"
+        item_map[unique_label] = item
+        sortable_labels.append(unique_label)
     
     # Tampilkan Drag & Drop Widget
-    # Note: sort_items mengembalikan list items yang SUDAH diurutkan user
     with st.expander("↕️  **KLIK DI SINI UNTUK GESER/URUTKAN POSISI (DRAG & DROP)**", expanded=True):
-        sorted_results = sort_items(sortable_items)
+        # sort_items sekarang menerima list string, sesuai permintaan error
+        sorted_strings = sort_items(sortable_labels)
 
     # --- SINKRONISASI URUTAN ---
-    # Jika hasil sort beda dengan queue asli, kita update queue asli
-    # Kita mapping ID dari sorted_results kembali ke object aslinya
-    if sorted_results:
-        new_order_ids = [item['id'] for item in sorted_results]
-        current_ids = [item['id'] for item in queue]
-        
-        # Cek apakah urutan berubah?
-        if new_order_ids != current_ids:
-            # Re-order list queue berdasarkan ID baru
-            id_to_obj = {item['id']: item for item in queue}
-            st.session_state['file_queue'] = [id_to_obj[uid] for uid in new_order_ids]
-            st.rerun() # Refresh halaman agar urutan tersimpan visual
+    # Jika urutan string berubah, kita susun ulang object aslinya di session_state
+    if sorted_strings and sorted_strings != sortable_labels:
+        # Buat list baru berdasarkan urutan string hasil geseran user
+        new_queue = [item_map[label] for label in sorted_strings]
+        st.session_state['file_queue'] = new_queue
+        st.rerun() # Refresh halaman
 
     # --- AREA TOMBOL AKSI PER ITEM (ROTASI & HAPUS) ---
     st.write("##### 🛠️ Edit Per Halaman (Rotasi / Hapus)")
     
-    # Loop queue yang (mungkin) sudah diurutkan
+    # Loop queue yang sudah terupdate
     for i, item in enumerate(st.session_state['file_queue']):
         with st.container(border=True):
             c1, c2, c3, c4 = st.columns([0.5, 3, 1.5, 0.5])
@@ -223,12 +215,11 @@ if len(st.session_state['file_queue']) > 0:
             
             with c2:
                 icon = "📑" if item['type'] == "application/pdf" else "🖼️"
-                # Tampilkan status rotasi jika ada
                 rot_text = f"(Rotasi: {item['rotation']}°)" if item['rotation'] != 0 else ""
                 st.write(f"{icon} {item['name']} {rot_text}")
                 
             with c3:
-                # Fitur 2: Tombol Rotasi
+                # Tombol Rotasi
                 if st.button("🔄 Putar 90°", key=f"rot_{item['id']}"):
                     item['rotation'] = (item['rotation'] + 90) % 360
                     st.rerun()
@@ -265,16 +256,15 @@ if len(st.session_state['file_queue']) > 0:
                 if item['type'] == "application/pdf":
                     # Proses PDF
                     reader = PdfReader(item['data'])
-                    page = reader.pages[0] # Karena kita sudah pecah, biasanya cuma 1 hal
+                    page = reader.pages[0] 
                     
-                    # Terapkan Rotasi PDF
                     if item['rotation'] != 0:
-                        page.rotate(item['rotation']) # Searah jarum jam
+                        page.rotate(item['rotation']) 
                     
                     merger.add_page(page)
                     
                 else:
-                    # Proses Gambar (Passing Quality & Rotation Settings)
+                    # Proses Gambar
                     pdf_bytes = process_image_to_a4(
                         item['data'], 
                         quality_mode, 
@@ -294,7 +284,7 @@ if len(st.session_state['file_queue']) > 0:
             st.download_button(
                 label="📥 DOWNLOAD HASIL",
                 data=output_pdf,
-                file_name=output_filename, # Fitur 1
+                file_name=output_filename,
                 mime="application/pdf",
                 use_container_width=True
             )
