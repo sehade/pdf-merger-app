@@ -2,4 +2,3 @@ streamlit
 pypdf
 Pillow
 streamlit-sortables
-streamlit-pdf-viewer
